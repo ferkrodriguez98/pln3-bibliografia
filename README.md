@@ -72,6 +72,12 @@ pytest
 
 Los resultados quedan en `eval/resultados/`.
 
+## Presentación y demo
+
+- Diapositivas: `docs/presentacion/presentacion.pdf`.
+- Demo de un minuto con respuestas reales de la API (pregunta nueva, la misma desde la caché e
+  intento de inyección): `docs/presentacion/demo.mp4`.
+
 ## Resultados
 
 Sobre 40 preguntas de evaluación (30 en español, 10 en inglés), con la configuración por defecto
