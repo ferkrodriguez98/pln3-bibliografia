@@ -22,3 +22,12 @@ docs/informe/*.fdb_latexmk
 docs/informe/*.out
 docs/informe/*.toc
 docs/informe/*.synctex.gz
+docs/presentacion/*.aux
+docs/presentacion/*.log
+docs/presentacion/*.fls
+docs/presentacion/*.fdb_latexmk
+docs/presentacion/*.out
+docs/presentacion/*.nav
+docs/presentacion/*.snm
+docs/presentacion/*.toc
+docs/presentacion/*.vrb

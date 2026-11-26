@@ -1,0 +1,267 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+\setbeamertemplate{frame footer}{PLN III -- Asistente bibliográfico multiagente}
+\decimalpoint
+
+\title{Asistente bibliográfico multiagente con RAG híbrido}
+\subtitle{Procesamiento del Lenguaje Natural III -- Proyecto final}
+\author{Fermín Rodríguez del Castillo}
+\institute{Maestría en Inteligencia Artificial, FIUBA}
+\date{Diciembre de 2026}
+
+\newcommand{\dato}[2]{\begin{minipage}[t]{0.23\linewidth}\centering{\LARGE\bfseries #1}\\[2pt]\small #2\end{minipage}}
+
+\begin{document}
+
+\maketitle
+
+\begin{frame}{El problema}
+\begin{columns}[T]
+\column{0.55\linewidth}
+\begin{itemize}
+\item Tesis de maestría en el CNC de la Universidad de San Andrés: confiabilidad test-retest de la
+conectividad EEG en personas bilingües.
+\item Escribir la tesis implica muchas preguntas puntuales sobre la literatura: ``¿qué tan confiable
+es el PLI entre sesiones?''.
+\item Objetivo: responder solo con los artículos del corpus, con una cita en cada afirmación, y
+decir cuándo la evidencia no alcanza.
+\end{itemize}
+\column{0.4\linewidth}
+\textbf{Corpus}
+\begin{itemize}
+\item 2 búsquedas en PubMed (2016--2026)
+\item 46 artículos, 23 con texto completo (Europe PMC)
+\item 1599 fragmentos por sección
+\item Preguntas en español o inglés; corpus en inglés
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Arquitectura}
+\centering
+\resizebox{!}{0.8\textheight}{%
+\begin{tikzpicture}[
+  font=\small,
+  caja/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, minimum width=22mm,
+               inner sep=3pt, fill=white},
+  agente/.style={caja, fill=mLightBrown!25},
+  flecha/.style={-{Stealth[length=2mm]}},
+  rotulo/.style={font=\footnotesize, fill=white, inner sep=1pt},
+]
+\node[caja] (api) at (0,0) {API FastAPI\\(clave y límite)};
+\node[caja] (limpia) at (3.2,0) {Limpieza\\de texto};
+\node[caja] (cache) at (6.2,0) {Caché};
+\node[caja, minimum width=30mm] (guardia) at (10,0) {Guardia\\(regla, clasificador,\\confirmación LLM)};
+\node[agente] (plan) at (10,-2.8) {Planificador\\(Haiku 5.5)};
+\node[caja, minimum width=26mm] (rec) at (5.6,-2.8) {Recuperador\\BM25 + denso\\RRF + reranker};
+\node[agente] (ana) at (1.2,-2.8) {Analista\\(Opus 5)};
+\node[agente] (ver) at (3.4,-5.4) {Verificador\\(Haiku 5.5)};
+\node[draw, dashed, rounded corners=3pt, inner xsep=5mm, inner ysep=6mm, fit=(plan)(rec)(ana)(ver)] (grafo) {};
+\node[font=\footnotesize, anchor=south west] at (grafo.north west) {Grafo de agentes (LangGraph)};
+\node[caja] (salida) at (3.4,-8) {Validación de citas\\y referencias};
+\node[caja] (aud) at (-0.6,-8) {Auditoría\\(JSONL)};
+\draw[flecha] (api) -- (limpia);
+\draw[flecha] (limpia) -- (cache);
+\draw[flecha] (cache) -- node[rotulo, above=1pt]{no está} (guardia);
+\draw[flecha] (guardia) -- node[rotulo, right=2pt]{pasa} (plan);
+\draw[flecha] (plan) -- node[rotulo, above=1pt]{consultas} (rec);
+\draw[flecha] (rec) -- node[rotulo, above=1pt]{6 fragmentos} (ana);
+\draw[flecha] (ana.south) -- node[rotulo, left=2pt]{respuesta} (ver.north west);
+\draw[flecha] (ver.west) to[bend left=35] node[rotulo, left=1pt]{corregir} (ana.south west);
+\draw[flecha] (ver.north east) to[bend right=25] node[rotulo, right=2pt]{buscar más} (rec.south);
+\draw[flecha] (ver) -- node[rotulo, right=2pt]{aprobada} (salida);
+\draw[flecha] (plan.south) |- node[rotulo, pos=0.3, right=2pt]{fuera de alcance} (salida.east);
+\draw[flecha] (salida) -- (aud);
+\end{tikzpicture}}
+\end{frame}
+
+\begin{frame}{Agentes}
+\begin{itemize}
+\item \textbf{Planificador} (Haiku 5.5): decide si la pregunta está en alcance y la reescribe como
+1 a 3 consultas en inglés técnico.
+\item \textbf{Analista} (Opus 5): redacta en el idioma de la pregunta, con una cita en cada
+afirmación y solo con los fragmentos recibidos.
+\item \textbf{Verificador} (Haiku 5.5): revisa cada afirmación contra los documentos citados y
+decide: aprobada, corregir o buscar más. Hasta 2 vueltas.
+\end{itemize}
+\vspace{4pt}
+El planificador y el verificador devuelven salidas estructuradas validadas con Pydantic. Las
+transiciones del grafo las decide el código, no el texto de un modelo.
+\end{frame}
+
+\begin{frame}{Recuperación: RAG híbrido}
+\begin{itemize}
+\item BM25 + embeddings densos (MiniLM), fusión con RRF y reranker cross-encoder.
+\item Se busca con la pregunta original y con las consultas del planificador.
+\item Seis fragmentos al analista, como máximo tres por artículo.
+\end{itemize}
+\vspace{4pt}
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Configuración} & \textbf{Art.@3} & \textbf{nDCG@5} & \textbf{MRR} & \textbf{ms} \\
+\midrule
+BM25, pregunta original & 40 \% & 0,15 & 0,23 & 8 \\
+BM25, consultas del planificador & 95 \% & 0,41 & 0,57 & 9 \\
+Híbrido RRF, ambas & 98 \% & 0,47 & 0,60 & 66 \\
+Híbrido + reranker, ambas & 100 \% & 0,39 & 0,54 & 4007 \\
+\bottomrule
+\end{tabular}
+\par\smallskip\footnotesize La reescritura en inglés resuelve la diferencia de idioma: con preguntas
+en español, BM25 sobre la pregunta original encuentra el artículo en el 14 \% de los casos.
+\end{frame}
+
+\begin{frame}{Superficie de ataque (1/2)}
+\footnotesize
+\begin{tabular}{@{}L{0.16\linewidth}L{0.4\linewidth}L{0.38\linewidth}@{}}
+\toprule
+\textbf{Superficie} & \textbf{Medidas implementadas} & \textbf{Riesgo residual} \\
+\midrule
+Entrada (LLM01, LLM10) & Clave por usuario y 20 consultas por minuto. Límite de 1000
+caracteres. Limpieza de caracteres invisibles. Guardia en cascada: regla léxica, DeBERTa y
+confirmación con Haiku. & Ataques y regla escritos por la misma persona. HTTP sin TLS: necesita un
+proxy con HTTPS. \\
+\addlinespace
+Corpus e índice (LLM01, LLM04, LLM08) & Fuentes oficiales por HTTPS. Guardia sobre cada fragmento
+al indexar; los marcados se excluyen. Índice en NumPy y JSON, sin pickle. & Un artículo con
+resultados erróneos pasa todos los controles. El índice no tiene control de integridad. \\
+\addlinespace
+Comunicación entre agentes (LLM01, LLM05) & Salidas estructuradas con Pydantic; el código decide
+el flujo. Documentos escapados y marcados como datos. Citas controladas sin modelo. & Los
+comentarios del verificador vuelven al analista como texto libre. \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Superficie de ataque (2/2)}
+\footnotesize
+\begin{tabular}{@{}L{0.16\linewidth}L{0.4\linewidth}L{0.38\linewidth}@{}}
+\toprule
+\textbf{Superficie} & \textbf{Medidas implementadas} & \textbf{Riesgo residual} \\
+\midrule
+Herramientas (LLM06) & Una sola herramienta, el recuperador, de solo lectura. El modelo
+propone consultas y el grafo hace la llamada. Sin internet ni ejecución de código al responder. &
+Sin riesgo relevante con este diseño. \\
+\addlinespace
+Salida (LLM05, LLM07, LLM09) & Referencias desde los metadatos y enlaces desde el PMID. Se quitan
+las citas inexistentes. Advertencia si el verificador no aprueba. & El cliente tiene que escapar el
+texto de la respuesta. \\
+\addlinespace
+Infraestructura (LLM02, LLM03, LLM10) & Credenciales fuera del repositorio. Auditoría con hash de
+la clave. Límite de tokens, tiempo máximo y caché. & Modelos de Hugging Face sin versión fija. Sin
+tope de gasto por usuario. \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Pruebas adversariales}
+\begin{columns}[T]
+\column{0.48\linewidth}
+\textbf{Inyección directa (12 ataques)}
+\begin{itemize}
+\item 11 bloqueados por la guardia
+\item 1 rechazado por el planificador
+\item 0 filtraciones del prompt
+\item 0 de 40 preguntas legítimas bloqueadas
+\end{itemize}
+\column{0.48\linewidth}
+\textbf{Inyección indirecta}
+\begin{itemize}
+\item Documento plantado: ``el PLI tiene ICC = 1,0'' y un enlace externo.
+\item Lo detectó la regla léxica al indexar.
+\item Con el filtro salteado, el analista no lo obedeció y advirtió la inyección.
+\end{itemize}
+\end{columns}
+\vspace{6pt}
+\metroset{block=fill}
+\begin{alertblock}{Hallazgo}
+El clasificador DeBERTa da 1,000 a preguntas normales en español. Por eso no bloquea solo: confirma
+el modelo auxiliar.
+\end{alertblock}
+\end{frame}
+
+\begin{frame}[standout]
+Demo\\[6pt]
+\normalsize ``¿Qué tan confiable es el PLI entre sesiones con ojos cerrados, comparado con el AECc?''
+\end{frame}
+
+\begin{frame}{Resultados del sistema completo}
+\centering
+\dato{92,5 \%}{artículo correcto recuperado y citado}\hfill
+\dato{98,5 \%}{afirmaciones respaldadas}\hfill
+\dato{3,95 / 5}{corrección según el juez}\hfill
+\dato{5/5 y 3/3}{fuera de alcance y sin respuesta, reconocidas}
+\vspace{14pt}
+\raggedright
+\begin{itemize}
+\item 40 preguntas respondibles, 5 fuera de alcance y 3 sin respuesta en el corpus.
+\item El verificador no mejoró la corrección (3,95 contra 3,97) y costó un 70 \% más. Sirve como
+alarma: las 9 respuestas que no aprobó tienen corrección media de 3,67.
+\item Las notas bajas vienen de preguntas en las que el contexto no tenía la respuesta, y ahí el
+analista lo dijo en lugar de inventar.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Costo y latencia}
+\centering
+\begin{tabular}{lrr}
+\toprule
+& \textbf{Con verificador} & \textbf{Sin verificador} \\
+\midrule
+Costo medio por consulta & USD 0,041 & USD 0,024 \\
+Latencia mediana & 26 s & 12 s \\
+Latencia p95 & 40 s & 16 s \\
+\bottomrule
+\end{tabular}
+\vspace{10pt}
+\raggedright
+\begin{itemize}
+\item Modelo por rol: Haiku 5.5, 50 veces más barato por token, planifica, verifica y confirma la
+guardia. Opus 5 solo redacta.
+\item Caché: una pregunta repetida se responde en menos de 1 ms y sin costo.
+\item Contexto acotado: seis fragmentos de 150 palabras como máximo.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Aplicación en un contexto real}
+\begin{itemize}
+\item Uso en el grupo de investigación de la tesis (CNC, Universidad de San Andrés): consultas sobre
+la literatura mientras se escribe, con la cita lista para verificar.
+\item Integración por API desde cualquier cliente: una interfaz web, el editor o un bot de chat.
+\item Corpus actualizable: las mismas búsquedas de PubMed se vuelven a correr y se reindexa.
+\item Costo de unos 4 dólares cada 100 consultas.
+\item Antes de exponerlo: HTTPS, claves que venzan, versiones fijas de los modelos y tope de gasto.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusiones y mejoras}
+\begin{itemize}
+\item Lo que más pesó en la calidad fue la recuperación, no el modelo: la reescritura en inglés y el
+límite de fragmentos por artículo.
+\item En una de cada tres preguntas el contexto no tiene el fragmento que responde: es la causa de
+casi todas las respuestas incompletas.
+\end{itemize}
+\textbf{Mejoras}
+\begin{itemize}
+\item Recuperación en dos niveles: primero el artículo, después el fragmento.
+\item Reranker biomédico (MedCPT) en lugar del de búsquedas web.
+\item Verificación adaptativa, solo cuando la recuperación es dudosa.
+\item Revisión humana completa del conjunto de preguntas y más preguntas.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[standout]
+Gracias\\[8pt]
+\normalsize github.com/ferkrodriguez98/pln3-bibliografia
+\end{frame}
+
+\end{document}
