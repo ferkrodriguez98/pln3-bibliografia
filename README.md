@@ -75,8 +75,8 @@ Los resultados quedan en `eval/resultados/`.
 ## Presentación y demo
 
 - Diapositivas: `docs/presentacion/presentacion.pdf`.
-- Demo de un minuto con respuestas reales de la API (pregunta nueva, la misma desde la caché e
-  intento de inyección): `docs/presentacion/demo.mp4`.
+- Demo de un minuto grabada en la documentación interactiva de la API (Swagger), con consultas
+  reales: pregunta nueva, la misma desde la caché e intento de inyección. `docs/presentacion/demo.mp4`.
 
 ## Resultados
 
