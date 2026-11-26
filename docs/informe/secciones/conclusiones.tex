@@ -9,8 +9,9 @@ de una de cada tres preguntas el contexto no incluye ningún fragmento que respo
 casi todas las respuestas incompletas.
 
 Dos resultados contradijeron lo esperado y se dejaron documentados. El reranker empeoró el orden de
-los fragmentos frente a la fusión RRF y no mejoró la cobertura del contexto, así que con este modelo
-conviene desactivarlo (está en \texttt{config.json}) o reemplazarlo. El verificador no mejoró la
+los fragmentos frente a la fusión RRF y no mejoró la cobertura del contexto. Se dejó activo porque la consigna pide un esquema
+retriever-ranker, pero con este modelo conviene desactivarlo (está en \texttt{config.json}) o
+reemplazarlo. El verificador no mejoró la
 corrección y su valor es de alarma más que de corrección.
 
 Posibles mejoras:

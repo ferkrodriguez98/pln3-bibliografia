@@ -101,25 +101,9 @@ El resultado son 1599 fragmentos. El índice guarda los embeddings normalizados 
 de BM25 en JSON, de modo que se recarga sin deserializar objetos de Python. La interfaz del índice
 permite reemplazarlo por una base vectorial administrada sin cambiar el resto del sistema.
 
-\subsection{Seguridad}
+\subsection{Seguridad y superficie de ataque}
 
-Las medidas siguen el Top 10 de OWASP para aplicaciones con modelos de lenguaje:
-
-\begin{itemize}
-\item Inyección de instrucciones (LLM01). La guardia funciona en cascada: una regla léxica con
-patrones de ataque en inglés y en español, un clasificador local (DeBERTa de ProtectAI) y, si el
-clasificador marca el texto, una confirmación con el modelo auxiliar. La misma cascada revisa cada
-fragmento al indexar, para la inyección indirecta. Además se eliminan los caracteres invisibles y los
-documentos van escapados dentro de etiquetas, con la indicación de tratarlos como datos.
-\item Divulgación de información sensible (LLM02). La auditoría guarda un hash de la clave del
-usuario y no el texto de los documentos. Las credenciales no están en el código.
-\item Agencia excesiva (LLM06). Ningún agente tiene herramientas de escritura ni acceso a internet en
-tiempo de consulta. El recuperador es la única herramienta y solo lee el índice.
-\item Consumo no acotado (LLM10). Límite de consultas por minuto, de largo de la pregunta, de
-iteraciones del verificador y de tokens por llamada.
-\item Manejo inadecuado de la salida (LLM05). Las referencias salen de los metadatos y las citas
-inválidas se eliminan.
-\end{itemize}
+\input{secciones/superficie_ataque}
 
 \subsection{Optimización de costo y latencia}
 

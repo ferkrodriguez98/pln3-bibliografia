@@ -1,0 +1,83 @@
+La superficie de ataque se analizó siguiendo el recorrido de una consulta
+(figura~\ref{fig:arquitectura}) y el Top 10 de OWASP para aplicaciones con modelos de lenguaje. Se
+identificaron seis puntos de exposición: la entrada por la API, el corpus y el índice, la comunicación
+entre agentes, las herramientas, la salida y la infraestructura. La tabla~\ref{tab:superficie} resume,
+para cada uno, las amenazas, las medidas implementadas y el riesgo que queda. Las pruebas adversariales
+que miden estas medidas están en la sección~\ref{sec:res-seguridad}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\caption{Análisis de superficie de ataque.}
+\label{tab:superficie}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Superficie} & \textbf{Amenazas} & \textbf{Medidas implementadas} & \textbf{Riesgo residual} \\
+\midrule
+Entrada (API y pregunta) &
+Inyección directa (LLM01). Acceso no autorizado. Abuso de costo (LLM10). &
+Clave por usuario en \texttt{X-API-Key}, comparada en tiempo constante. 20 consultas por minuto por
+clave. Pregunta de 3 a 1000 caracteres, validada con Pydantic. Normalización NFKC y eliminación de
+caracteres invisibles. Guardia en cascada: regla léxica, DeBERTa y confirmación con Haiku. La API no
+guarda historial, así que no hay ataques de varios turnos. &
+La regla léxica y los ataques de prueba los escribió la misma persona. La pregunta va entre etiquetas
+sin escapar. La API sirve HTTP sin TLS y necesita un proxy con HTTPS para exponerse. Las claves no
+vencen. \\
+\addlinespace
+Corpus e índice (recuperación) &
+Inyección indirecta (LLM01). Envenenamiento de datos (LLM04). Debilidades del almacén vectorial
+(LLM08). &
+Fuentes oficiales (E-utilities de NCBI y API de Europe PMC) por HTTPS. Limpieza y guardia en cascada
+sobre cada fragmento al indexar; los marcados se excluyen al recuperar. Índice en NumPy y JSON, sin
+deserializar objetos de Python. El índice no tiene datos de usuarios, así que no hay filtración entre
+ellos. &
+Un artículo publicado con resultados erróneos pasa todos los controles: el sistema confía en la
+literatura indexada. Quien pueda escribir en \texttt{data/} puede alterar el índice, que no tiene
+control de integridad. \\
+\addlinespace
+Comunicación entre agentes &
+Propagación de una inyección entre agentes (LLM01). Salida malformada que altera el flujo (LLM05).
+Desinformación (LLM09). &
+El planificador y el verificador devuelven salidas estructuradas validadas con Pydantic (el veredicto
+admite tres valores) y el código decide las transiciones del grafo. Como máximo tres consultas y dos
+iteraciones. Los documentos van escapados dentro de \texttt{<documentos>} y los prompts indican
+tratarlos como datos. Las citas se controlan sin modelo. El verificador usa un modelo distinto del
+analista. &
+Los comentarios del verificador y la respuesta anterior vuelven al analista como texto libre. Si un
+documento envenenado pasara el filtro, el verificador lo tomaría como respaldo válido. \\
+\addlinespace
+Herramientas &
+Agencia excesiva (LLM06). &
+La única herramienta es el recuperador, de solo lectura sobre el índice local. El modelo propone el
+texto de las consultas y el grafo hace la llamada. Sin escritura, sin ejecución de código y sin
+internet en tiempo de consulta: la red solo se usa en el script que arma el corpus. &
+Sin riesgo relevante con este diseño. Una acción de salida (correo, webhook) requeriría una lista de
+destinos permitidos. \\
+\addlinespace
+Salida &
+Manejo inadecuado de la salida (LLM05). Filtración del prompt de sistema (LLM07). Desinformación
+(LLM09). &
+Referencias armadas desde los metadatos del índice y enlaces construidos desde el PMID. Se eliminan
+las citas a documentos inexistentes. Advertencia cuando el verificador no aprueba. Respuesta en JSON.
+Los prompts no contienen secretos. &
+El texto de la respuesta es libre: el cliente que lo muestre tiene que escaparlo, y no se filtran
+enlaces dentro del texto. \\
+\addlinespace
+Infraestructura y registros &
+Divulgación de información sensible (LLM02). Cadena de suministro (LLM03). Consumo no acotado
+(LLM10). &
+Credenciales en variables de entorno, fuera del repositorio. La auditoría guarda un hash de la clave
+y los primeros 300 caracteres de la pregunta, no los documentos. \texttt{data/} y \texttt{logs/}
+fuera del control de versiones. Límite de tokens por llamada, 120 s por llamada y caché. &
+Los modelos de Hugging Face y parte de las dependencias no tienen versión fija. El límite de tasa
+vive en memoria y se reinicia con el servicio. No hay tope de gasto por usuario ni política de
+retención de los registros. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Para un despliegue real, las prioridades son servir la API detrás de HTTPS con claves que venzan,
+fijar las versiones de los modelos de terceros, agregar un tope de gasto por usuario y escapar la
+pregunta igual que los documentos.
